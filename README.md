@@ -79,6 +79,33 @@ The scripts find the binary via `which llama-server`, falling back to
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
 | `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (3.8 script only) |
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
+| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding |
+
+### Two flags the server's own startup log asks for
+
+Both are passed by the launcher:
+
+- `--no-reasoning-preserve`. The chat template replays previous turns'
+  reasoning back into context by default. That inflates the prompt on every
+  turn, which is expensive here because prompt processing is the bottleneck
+  (~105 tok/s) rather than generation (~9 tok/s). Qwen's own guidance is to
+  strip prior thinking from history, so this is cheaper *and* more correct.
+- `--image-min-tokens 1024`. Qwen-VL warns at load that grounding tasks need
+  at least this many image tokens. Without it, grounding is quietly inaccurate
+  rather than failing loudly.
+
+### On `-np` (slot count)
+
+Left at the server default deliberately. `-np 1` was measured and reverted: it
+freed about 2 GB of KV cache on a 96 GB machine and changed throughput not at
+all (9.3 tok/s either way, prompt processing within run-to-run noise), while
+collapsing prefix caching to a single conversation. The server picks a slot by
+longest-common-prefix similarity, so with one slot two concurrent sessions
+evict each other and both pay full prompt reprocessing.
+
+One 65536-token KV cache costs roughly 0.7 GB on this model, so context is
+cheap; raising `LLAMA_CTX_SIZE` is limited by how long you will wait to fill
+the window (~105 tok/s cold), not by memory.
 
 ## Models
 

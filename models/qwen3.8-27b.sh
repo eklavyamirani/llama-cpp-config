@@ -85,7 +85,18 @@ CMD=(
     --ctx-size "${LLAMA_CTX_SIZE:-65536}"
     --host "$HOST"
     --port "${LLAMA_PORT:-8001}"
+    # Do not replay previous turns' reasoning back into context. The chat
+    # template preserves it by default, which inflates the prompt every turn --
+    # expensive here, where prompt processing (~105 tok/s) is the bottleneck
+    # rather than generation (~9 tok/s). Qwen's own guidance is to strip prior
+    # thinking from history, so this is both cheaper and more correct.
+    --no-reasoning-preserve
 )
+
+# Slot count is left at the server default. -np 1 was measured and reverted:
+# it freed ~2 GB of KV on a 96 GB machine and changed throughput not at all
+# (9.3 tok/s either way), while collapsing prefix caching to a single
+# conversation -- two concurrent sessions would evict each other.
 
 # KV cache stays at f16. Qwen3.6's script used q8_0, but measured on the M3 Max
 # that cost ~30% generation throughput (7.1 -> 9.3 tok/s when dropped) for a
@@ -97,7 +108,10 @@ fi
 # Vision. Skipped if the projector was not downloaded -- passing --mmproj for a
 # missing file aborts startup rather than disabling image input.
 if [[ -f "$MMPROJ" ]]; then
-    CMD+=(--mmproj "$MMPROJ")
+    # --image-min-tokens 1024: Qwen-VL warns at load that grounding tasks need
+    # at least this many image tokens. Without it, grounding is quietly
+    # inaccurate rather than failing loudly.
+    CMD+=(--mmproj "$MMPROJ" --image-min-tokens "${LLAMA_IMAGE_MIN_TOKENS:-1024}")
 fi
 
 # MTP speculative decoding. Opt out with LLAMA_MTP=0; skipped automatically if
