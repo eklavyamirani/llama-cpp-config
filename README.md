@@ -88,7 +88,7 @@ Both are passed by the launcher:
 - `--no-reasoning-preserve`. The chat template replays previous turns'
   reasoning back into context by default. That inflates the prompt on every
   turn, which is expensive here because prompt processing is the bottleneck
-  (~105 tok/s) rather than generation (~9 tok/s). Qwen's own guidance is to
+  (~138 tok/s) rather than generation (~16 tok/s). Qwen's own guidance is to
   strip prior thinking from history, so this is cheaper *and* more correct.
 - `--image-min-tokens 1024`. Qwen-VL warns at load that grounding tasks need
   at least this many image tokens. Without it, grounding is quietly inaccurate
@@ -98,14 +98,14 @@ Both are passed by the launcher:
 
 Left at the server default deliberately. `-np 1` was measured and reverted: it
 freed about 2 GB of KV cache on a 96 GB machine and changed throughput not at
-all (9.3 tok/s either way, prompt processing within run-to-run noise), while
+all (identical either way, prompt processing within run-to-run noise), while
 collapsing prefix caching to a single conversation. The server picks a slot by
 longest-common-prefix similarity, so with one slot two concurrent sessions
 evict each other and both pay full prompt reprocessing.
 
 One 65536-token KV cache costs roughly 0.7 GB on this model, so context is
 cheap; raising `LLAMA_CTX_SIZE` is limited by how long you will wait to fill
-the window (~105 tok/s cold), not by memory.
+the window (~138 tok/s cold), not by memory.
 
 ## Models
 
@@ -145,7 +145,8 @@ default, costs 1-2 GB, skipped automatically if the `MTP/` file is absent. Set
 ### KV cache
 
 Left at f16. Measured on the M3 Max, the `q8_0` cache inherited from the
-Qwen3.6 script cost about 30% of generation throughput (7.1 vs 9.3 tok/s) to
+Qwen3.6 script cost about 30% of generation throughput (7.1 vs 9.3 tok/s,
+measured in Low Power mode; the ratio is what matters) to
 save memory that machine has to spare. Set `LLAMA_KV_Q8=1` only when context
 size is genuinely memory-constrained.
 
@@ -179,13 +180,40 @@ coding profile lowered temp to 0.6, and 3.6's thinking profile used
 `presence_penalty=1.5` where 3.8 wants `0.0`.
 
 Native context is 262144 tokens (extendable to 1M via YaRN); the launcher
-defaults to 65536 to keep the KV cache small. Keep `contextWindow` in any
-client config consistent with whatever `--ctx-size` actually runs.
+defaults to 65536. That default is about fill time, not memory -- a 65536-token
+KV cache costs only ~0.7 GB here, so the constraint is how long you will wait
+to process a cold window at ~138 tok/s. Keep `contextWindow` in any client
+config consistent with whatever `--ctx-size` actually runs.
 
 ## Performance notes (measured, M3 Max + Metal)
 
+### Set macOS to High Power. It is worth ~40% of throughput.
+
+This is the single largest performance factor found, larger than any flag in
+this repository. Same machine, same build, same prompts, three samples each:
+
+| macOS power mode | Generation | Prompt processing |
+|------------------|-----------|-------------------|
+| Low Power | 9.2-9.5 tok/s | 105 tok/s |
+| **High Power** | **15.4-15.9 tok/s** | **138 tok/s** |
+
+Settings > Battery > Energy Mode, on mains power. Low Power throttles the GPU
+and llama.cpp reports nothing unusual -- it simply runs slower, which is easily
+misread as a llama.cpp or model problem. It was misread that way here for some
+time, and produced a wrong diagnosis (see below).
+
+Roughly 300 GB/s of memory bandwidth divided by 16.34 GiB of weights caps
+generation near 18 tok/s, so **15.7 tok/s is about 87% of theoretical** -- close
+to optimal for a 27B Q4 on this hardware, not a problem needing a fix.
+
+If the machine is on battery, or you want it quiet, ~9.3 tok/s is the cost of
+that. A legitimate trade, but worth choosing rather than discovering.
+
+### Backend
+
 `llama-bench -p 512 -n 64`, Homebrew llama.cpp `b10809`, Qwen3.8-27B
-`UD-Q4_K_XL`:
+`UD-Q4_K_XL`. NOTE: these three rows were taken in Low Power mode, so the
+absolute numbers are low; the ratios between them still hold.
 
 | Config | pp512 | tg64 |
 |--------|-------|------|
@@ -199,9 +227,23 @@ client config consistent with whatever `--ctx-size` actually runs.
 - **Flash attention changes nothing here** -- it is already engaged.
 - **MTP earns its keep**: 199/199 draft tokens accepted on predictable output,
   so interactive use feels faster than `tg64` suggests.
-- Prompt processing is the weak spot, likely immature Metal kernels for this
-  architecture (llama.cpp calls it `qwen35`). A source build of master is the
-  thing to try if it matters.
+- **A source build of llama.cpp is not indicated.** An earlier reading of the
+  Low Power numbers blamed immature Metal kernels for this architecture
+  (llama.cpp calls it `qwen35`) and recommended building master. With the power
+  mode corrected, throughput is near the bandwidth ceiling and Homebrew's build
+  is fine. Check the power mode before suspecting the toolchain.
+
+### Verified working
+
+- `--no-reasoning-preserve`: 420 tokens of prior-turn reasoning added **0**
+  tokens to the next prompt. Confirmed stripped.
+- Prefix caching: a repeated prefix reused 1099 of 1615 tokens, cutting prompt
+  time from ~15s to ~5s. The server selects a slot by longest-common-prefix
+  similarity (visible in the log as `selected slot by LCP similarity`).
+- Vision: reads text and counts shapes correctly from a screenshot, ~11s for a
+  ~1100-token image prompt. It also correctly reported "zero circles" for an
+  image whose own caption claimed three were present but which were cropped
+  out of frame -- it describes what is there, not what the text suggests.
 
 ## Parameter Reference (Qwen3.6, legacy)
 
