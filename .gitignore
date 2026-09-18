@@ -1,0 +1,3 @@
+# Machine-local settings: which address this particular machine serves on,
+# where its models live. Never versioned -- see local.env.example.
+local.env

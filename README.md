@@ -81,6 +81,38 @@ The scripts find the binary via `which llama-server`, falling back to
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
 | `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding |
 
+### Setting them once: `local.env`
+
+Every variable above can be set permanently in an untracked
+`local.env` beside this README, so a serving machine does not retype its bind
+address on every launch:
+
+```bash
+cp ~/.config/llama-server/local.env.example ~/.config/llama-server/local.env
+# then edit; it already sets LLAMA_HOST=192.168.64.1
+LLAMA_HOST=192.168.64.1 ~/.config/llama-server/models/qwen3.8-27b.sh coding
+# becomes just:
+~/.config/llama-server/models/qwen3.8-27b.sh coding
+```
+
+Precedence, verified in all three cases:
+
+| Situation | Bind address used |
+|-----------|-------------------|
+| `local.env` sets it, no env var | value from `local.env` |
+| env var on the command line | **the command line wins** |
+| no `local.env` at all | `127.0.0.1` (the safe default) |
+
+That ordering is why the file must use conditional assignment
+(`: "${LLAMA_HOST:=192.168.64.1}"`) rather than a plain `export` -- a plain
+assignment would clobber a deliberate one-off override.
+
+`local.env` is gitignored on purpose. Which address a machine serves on, and
+where its models live, are facts about that machine rather than about this
+configuration, and only a machine that actually serves a model needs them at
+all. It is sourced after the sampling profile, so it can override profile
+values too.
+
 ### Two flags the server's own startup log asks for
 
 Both are passed by the launcher:

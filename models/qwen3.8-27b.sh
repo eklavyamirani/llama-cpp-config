@@ -42,6 +42,18 @@ if [[ ! -f "$PROFILE_FILE" ]]; then
 fi
 source "$PROFILE_FILE"
 
+# Machine-local settings, untracked. This is where a machine that actually
+# serves the model records facts about itself -- most usefully LLAMA_HOST, so
+# the bind address does not have to be retyped on every launch.
+#
+# Use conditional assignment in that file (`: "${LLAMA_HOST:=192.168.64.1}"`)
+# so an explicit `LLAMA_HOST=... ./qwen3.8-27b.sh` on the command line still
+# wins. See local.env.example.
+LOCAL_ENV="$CONFIG_DIR/local.env"
+if [[ -f "$LOCAL_ENV" ]]; then
+    source "$LOCAL_ENV"
+fi
+
 # Verify model exists
 if [[ ! -f "$MODEL" ]]; then
     echo "Error: Model not found at $MODEL"
