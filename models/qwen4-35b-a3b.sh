@@ -5,7 +5,7 @@
 #
 # Examples:
 #   ./qwen4-35b-a3b.sh                            # coding profile, loopback only
-#   ./qwen4-35b-a3b.sh coding --ctx-size 262144   # larger context
+#   LLAMA_CTX_SIZE=1048576 ./qwen4-35b-a3b.sh     # the model's native maximum
 #   LLAMA_HOST=192.168.64.1 ./qwen4-35b-a3b.sh    # reachable from the local VM
 #   LLAMA_QUANT=UD-Q4_K_XL ./qwen4-35b-a3b.sh     # smaller quant
 #
@@ -36,6 +36,9 @@ if ! MODEL=$(llama_first_shard "$MODEL_DIR/$QUANT" "Qwen4-35B-A3B-$QUANT"); then
     exit 1
 fi
 
+# 262144, not the 65536 the other launchers use: agent sessions here reached
+# 48K within minutes. Not the native 1M either -- see README.md for why.
+DEFAULT_CTX_SIZE=262144
 llama_base_cmd
 # 1024: this projector prints the same load-time warning as the 27B's
 # ("Qwen-VL models require at minimum 1024 image tokens ... on grounding tasks").

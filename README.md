@@ -102,7 +102,7 @@ output or draft acceptance looks wrong, that is the first thing to rule out.
 | `LLAMA_SERVER` | auto-detect | Path to llama-server binary |
 | `LLAMA_HOST` | `127.0.0.1` | Bind address (not the 3.6 script) |
 | `LLAMA_PORT` | 8001 | Server port |
-| `LLAMA_CTX_SIZE` | 65536 | Context window size |
+| `LLAMA_CTX_SIZE` | 65536 | Context window size. Default is 262144 for Qwen4-35B-A3B |
 | `LLAMA_QUANT` | per model | Quant to load (not the 3.6 script). `UD-Q4_K_XL` for the 27B, `UD-Q6_K_XL` for Qwen4-35B-A3B, `UD-Q2_K_XL` for Flash-Next |
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
 | `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (not the 3.6 script). The Qwen4-architecture models each use a subdirectory of it |
@@ -262,6 +262,21 @@ not been isolated: Q4 was never timed in High Power mode.
   `token_embd`, so a token reads a few rows of it rather than all of it. The
   measurements below bear that out: a 36 GB download runs ~3x faster than the
   17.6 GB dense 27B, because only 3B parameters are active per token.
+
+**Context defaults to 262144**, four times the other launchers, because agent
+sessions reached 48K tokens within minutes. It is not set to the native 1M:
+
+- The KV cache is allocated for the whole window at load. From the GGUF
+  header (10 attention layers, 2 KV heads of 256) that is roughly 24 KB a
+  token: about 6 GB at 262144 and about 25 GB at 1M, next to a 52 GB model on
+  a machine that also hosts the VM. An estimate -- the load log prints the
+  real figure.
+- Losing a slot means reprocessing it. At ~650 tok/s a full 262144 window
+  takes about 7 minutes; a full 1M window takes about 27.
+- Unsloth's long-context check stops at 128K.
+
+`LLAMA_CTX_SIZE=1048576` is there when a task needs it. Keep the client's
+`contextWindow` equal to whatever is running.
 
 Measured on the M3 Max, `coding` profile, MTP on, real agent traffic from the
 VM rather than a benchmark:

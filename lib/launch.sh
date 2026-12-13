@@ -127,7 +127,7 @@ llama_base_cmd() {
         --min-p "$LLAMA_MIN_P"
         --presence-penalty "$LLAMA_PRESENCE_PENALTY"
         --repeat-penalty "$LLAMA_REPEAT_PENALTY"
-        --ctx-size "${LLAMA_CTX_SIZE:-65536}"
+        --ctx-size "${LLAMA_CTX_SIZE:-${DEFAULT_CTX_SIZE:-65536}}"
     )
     # The Qwen4-architecture model cards keep preserve_thinking ON (it is the
     # template default and they credit it with better KV cache reuse), so
