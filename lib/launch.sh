@@ -143,14 +143,15 @@ llama_base_cmd() {
 
 # Adds --mmproj if the projector was downloaded. Passing --mmproj for a missing
 # file aborts startup rather than disabling image input.
-llama_add_mmproj() {  # FILE
+llama_add_mmproj() {  # FILE [DEFAULT_IMAGE_MIN_TOKENS]
+    local min="${LLAMA_IMAGE_MIN_TOKENS:-${2:-}}"
     if [[ -f "$1" ]]; then
         CMD+=(--mmproj "$1")
         READ_FILES+=("$1")
-        # Not defaulted to 1024 as in qwen3.8-27b.sh: that value answered a
-        # load-time warning seen on the 27B, not yet checked on these models.
-        if [[ -n "${LLAMA_IMAGE_MIN_TOKENS:-}" ]]; then
-            CMD+=(--image-min-tokens "$LLAMA_IMAGE_MIN_TOKENS")
+        # A model script passes a default only once its projector has been
+        # seen asking for one at load (see README, "Two flags ...").
+        if [[ -n "$min" ]]; then
+            CMD+=(--image-min-tokens "$min")
         fi
     fi
 }

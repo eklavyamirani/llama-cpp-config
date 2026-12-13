@@ -17,9 +17,9 @@ existing 3.6 download keeps working.
 
 Two Qwen4-architecture models are also configured: **Qwen4-35B-A3B** and
 **Qwen3.8-Flash-Next**. Their launchers are sandboxed -- see
-[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Neither has been run
-on the M3 Max yet, so everything said about them below comes from the model
-cards and the llama.cpp source, not from measurement.
+[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Qwen4-35B-A3B has
+been run on the M3 Max, sandboxed and not; Flash-Next has not, so what is said
+about it below comes from its model card and the llama.cpp source.
 
 ## Quick Start
 
@@ -107,7 +107,7 @@ output or draft acceptance looks wrong, that is the first thing to rule out.
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
 | `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (not the 3.6 script). The Qwen4-architecture models each use a subdirectory of it |
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
-| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding. Unset by default on the sandboxed launchers |
+| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding. Unset by default for Flash-Next, whose projector has not been loaded yet |
 
 Sandboxed launchers only:
 
@@ -250,8 +250,21 @@ hf download unsloth/Qwen4-35B-A3B-GGUF \
 - **The table is a lookup, not a matmul.** llama.cpp registers
   `per_layer_token_embd` as an input-layer `GET_ROWS` tensor, like
   `token_embd`, so a token reads a few rows of it rather than all of it. The
-  bandwidth arithmetic in the performance notes should therefore apply to the
-  3B active weights, not to file size. Unmeasured.
+  measurements below bear that out: a 36 GB download runs ~3x faster than the
+  17.6 GB dense 27B, because only 3B parameters are active per token.
+
+Measured on the M3 Max, `UD-Q4_K_XL`, `coding` profile, MTP on, real agent
+traffic from the VM rather than a benchmark (power mode not recorded):
+
+| | Qwen4-35B-A3B | Qwen3.8-27B (High Power, for scale) |
+|---|---|---|
+| Prompt processing, prompts over ~1000 tokens | 330-430 tok/s | 138 tok/s |
+| Generation | 37-55 tok/s | 15-16 tok/s |
+| MTP draft acceptance | 0.55-1.0 per request, median 0.75 | |
+
+Short prompts report far lower prompt-processing rates (80-90 tok/s for 25
+tokens); that is fixed per-request overhead, not a slowdown. A cold
+10,764-token prompt took 25.5 s.
 - **Reasoning is preserved across turns.** The 27B launcher passes
   `--no-reasoning-preserve`; these do not, because the Qwen4-architecture
   cards keep `preserve_thinking` on by default and credit it with better KV
@@ -321,11 +334,12 @@ on its behalf, so the server is what gets confined. Tool calls a model emits
 are executed by the *client* (the agent in the VM), never on the host, unless
 server-side tools are switched on.
 
-> **Half verified.** `tools/sandbox-selftest.sh` passes on the Mac
-> (2026-12-13): the profile compiles and all ten checks hold. Still unverified:
-> a real launch. The self-test runs `ls`, `cat` and `nc` under the profile, not
-> `llama-server`, so it says nothing about Metal or model loading inside the
-> sandbox.
+> **Verified on the Mac (2026-12-13), for Qwen4-35B-A3B.**
+> `tools/sandbox-selftest.sh` passes all ten checks, and a sandboxed launch
+> loads the model, serves the VM and runs at full speed: prompt processing
+> 350-430 tok/s sandboxed against 330-390 without, generation 38-54 against
+> 37-55. No measurable cost, so Metal is working inside the sandbox.
+> Flash-Next has not been launched.
 
 Two layers, both in `lib/launch.sh`.
 
@@ -376,9 +390,10 @@ LLAMA_SANDBOX_PRINT=1 ~/.config/llama-server/models/qwen4-35b-a3b.sh
 ```
 
 The self-test cannot tell whether Metal still works inside the sandbox; only a
-launch can. Compare prompt-processing speed with `LLAMA_SANDBOX=0` once -- a
-silent CPU fallback looks like the `-ngl 0` row in the performance notes.
-Denials are logged by the kernel under the `Sandbox` sender (Console.app).
+launch can. After a macOS or llama.cpp upgrade, compare prompt-processing
+speed with `LLAMA_SANDBOX=0` once -- a silent CPU fallback looks like the
+`-ngl 0` row in the performance notes. Denials are logged by the kernel under
+the `Sandbox` sender (Console.app).
 
 If llama.cpp's libraries live under `/Users` (a Homebrew prefix other than
 `/opt/homebrew` or `/usr/local`), add that prefix to `LLAMA_SANDBOX_READ`.

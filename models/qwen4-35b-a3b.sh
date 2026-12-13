@@ -37,7 +37,9 @@ if ! MODEL=$(llama_first_shard "$MODEL_DIR/$QUANT" "Qwen4-35B-A3B-$QUANT"); then
 fi
 
 llama_base_cmd
-llama_add_mmproj "$MODEL_DIR/mmproj-BF16.gguf"
+# 1024: this projector prints the same load-time warning as the 27B's
+# ("Qwen-VL models require at minimum 1024 image tokens ... on grounding tasks").
+llama_add_mmproj "$MODEL_DIR/mmproj-BF16.gguf" 1024
 
 # MTP speculative decoding. Unlike Qwen3.8-27B, the MTP layer is built into
 # every quant of this repo, so there is no --model-draft and nothing extra to
