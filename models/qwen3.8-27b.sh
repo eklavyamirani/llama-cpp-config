@@ -18,17 +18,6 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_DIR="$(dirname "$SCRIPT_DIR")"
 
-# Model paths
-# Where `hf download --local-dir` put the files. Override with LLAMA_MODEL_DIR
-# if a machine fetched them somewhere else.
-MODEL_DIR="${LLAMA_MODEL_DIR:-$HOME/.huggingface/Qwen}"
-QUANT="${LLAMA_QUANT:-UD-Q4_K_XL}"
-MODEL="$MODEL_DIR/Qwen3.8-27B-${QUANT}.gguf"
-MMPROJ="$MODEL_DIR/mmproj-BF16.gguf"
-# Qwen3.8 ships MTP as a SEPARATE draft model, unlike Qwen3.6 where the MTP
-# head was baked into the main GGUF. It must be passed via --model-draft.
-MTP_MODEL="$MODEL_DIR/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
-
 # Defaults
 PROFILE="${1:-coding}"
 shift 2>/dev/null || true
@@ -53,6 +42,18 @@ LOCAL_ENV="$CONFIG_DIR/local.env"
 if [[ -f "$LOCAL_ENV" ]]; then
     source "$LOCAL_ENV"
 fi
+
+# Model paths. Computed after local.env, so LLAMA_MODEL_DIR and LLAMA_QUANT
+# pinned there take effect.
+# Where `hf download --local-dir` put the files. Override with LLAMA_MODEL_DIR
+# if a machine fetched them somewhere else.
+MODEL_DIR="${LLAMA_MODEL_DIR:-$HOME/.huggingface/Qwen}"
+QUANT="${LLAMA_QUANT:-UD-Q4_K_XL}"
+MODEL="$MODEL_DIR/Qwen3.8-27B-${QUANT}.gguf"
+MMPROJ="$MODEL_DIR/mmproj-BF16.gguf"
+# Qwen3.8 ships MTP as a SEPARATE draft model, unlike Qwen3.6 where the MTP
+# head was baked into the main GGUF. It must be passed via --model-draft.
+MTP_MODEL="$MODEL_DIR/MTP/mtp-Qwen3.8-27B-Q4_0.gguf"
 
 # Verify model exists
 if [[ ! -f "$MODEL" ]]; then
