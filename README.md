@@ -103,7 +103,7 @@ output or draft acceptance looks wrong, that is the first thing to rule out.
 | `LLAMA_HOST` | `127.0.0.1` | Bind address (not the 3.6 script) |
 | `LLAMA_PORT` | 8001 | Server port |
 | `LLAMA_CTX_SIZE` | 65536 | Context window size |
-| `LLAMA_QUANT` | per model | Quant to load (not the 3.6 script). `UD-Q4_K_XL`, except Flash-Next: `UD-Q2_K_XL` |
+| `LLAMA_QUANT` | per model | Quant to load (not the 3.6 script). `UD-Q4_K_XL` for the 27B, `UD-Q6_K_XL` for Qwen4-35B-A3B, `UD-Q2_K_XL` for Flash-Next |
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
 | `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (not the 3.6 script). The Qwen4-architecture models each use a subdirectory of it |
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
@@ -233,16 +233,26 @@ It gets its own subdirectory because every Qwen GGUF repo names its projector
 
 ```bash
 hf download unsloth/Qwen4-35B-A3B-GGUF \
-    --include "UD-Q4_K_XL/*" --include "mmproj-BF16.gguf" \
+    --include "UD-Q6_K_XL/*" --include "mmproj-BF16.gguf" \
     --local-dir ~/.huggingface/Qwen/Qwen4-35B-A3B-GGUF
 ```
 
-| Quant | Weights + table | Notes |
-|-------|-----------------|-------|
-| `UD-Q4_K_XL` | 24.7 + 11.5 GB | Default |
-| `UD-Q5_K_XL` | 27.8 + 15.4 GB | |
-| `UD-Q6_K_XL` | 30.5 + 21.8 GB | |
-| `UD-Q8_K_XL` | 40.5 + 21.8 GB | |
+| Quant | Weights + table | Mean KLD | Notes |
+|-------|-----------------|----------|-------|
+| `UD-Q4_K_XL` | 24.7 + 11.5 GB | 0.0375 | |
+| `UD-Q5_K_XL` | 27.8 + 15.4 GB | 0.0278 | |
+| `UD-Q6_K_XL` | 30.5 + 21.8 GB | 0.0247 | Default |
+| `UD-Q8_K_XL` | 40.5 + 21.8 GB | 0.0171 | |
+
+The default is `UD-Q6_K_XL`, unlike the 27B's Q4, because the reason for Q4
+there carries little weight here: only 3B parameters are read per token, and
+Q6 still generates 55-74 tok/s (below). What Q6 buys is less clear-cut. Unsloth's
+figures (KLD above, from https://unsloth.ai/docs/models/qwen4) show
+divergence from the original a third lower than Q4, and Q6 bundles the Q8_0
+n-gram table instead of IQ4_NL; but their task accuracy is flat from Q4 to Q8
+(95.0 / 94.9 / 94.8%, BF16 95.3%), tool calling included. So this is a bet
+that lower divergence matters over long agent runs, at a speed cost that has
+not been isolated: Q4 was never timed in High Power mode.
 
 - **MTP is built into every quant**, so the launcher passes only
   `--spec-type draft-mtp --spec-draft-n-max 2`, no `--model-draft`.
@@ -253,18 +263,22 @@ hf download unsloth/Qwen4-35B-A3B-GGUF \
   measurements below bear that out: a 36 GB download runs ~3x faster than the
   17.6 GB dense 27B, because only 3B parameters are active per token.
 
-Measured on the M3 Max, `UD-Q4_K_XL`, `coding` profile, MTP on, real agent
-traffic from the VM rather than a benchmark (power mode not recorded):
+Measured on the M3 Max, `coding` profile, MTP on, real agent traffic from the
+VM rather than a benchmark:
 
-| | Qwen4-35B-A3B | Qwen3.8-27B (High Power, for scale) |
-|---|---|---|
-| Prompt processing, prompts over ~1000 tokens | 330-430 tok/s | 138 tok/s |
-| Generation | 37-55 tok/s | 15-16 tok/s |
-| MTP draft acceptance | 0.55-1.0 per request, median 0.75 | |
+| | `UD-Q6_K_XL`, High Power | `UD-Q4_K_XL`, power mode not recorded | Qwen3.8-27B Q4, High Power |
+|---|---|---|---|
+| Prompt processing, prompts over ~2000 tokens | 605-685 tok/s | 330-430 tok/s | 138 tok/s |
+| Generation | 55-74 tok/s, median 63 | 37-55 tok/s | 15-16 tok/s |
+| MTP draft acceptance per request | 0.62-0.89, median 0.76 | 0.55-1.0, median 0.75 | |
 
-Short prompts report far lower prompt-processing rates (80-90 tok/s for 25
-tokens); that is fixed per-request overhead, not a slowdown. A cold
-10,764-token prompt took 25.5 s.
+**The two Qwen4 columns do not compare quants.** A larger quant cannot be
+faster, so the Q4 run was evidently in a lower power state; the gap is the
+power-mode effect described in the performance notes, not Q6 against Q4.
+
+Short prompts report far lower prompt-processing rates (around 100-200 tok/s
+for 20-50 tokens); that is fixed per-request overhead, not a slowdown. A cold
+45,937-token prompt took 72 s on Q6.
 - **Reasoning is preserved across turns.** The 27B launcher passes
   `--no-reasoning-preserve`; these do not, because the Qwen4-architecture
   cards keep `preserve_thinking` on by default and credit it with better KV

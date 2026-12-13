@@ -7,11 +7,11 @@
 #   ./qwen4-35b-a3b.sh                            # coding profile, loopback only
 #   ./qwen4-35b-a3b.sh coding --ctx-size 262144   # larger context
 #   LLAMA_HOST=192.168.64.1 ./qwen4-35b-a3b.sh    # reachable from the local VM
-#   LLAMA_QUANT=UD-Q6_K_XL ./qwen4-35b-a3b.sh     # higher-quality quant
+#   LLAMA_QUANT=UD-Q4_K_XL ./qwen4-35b-a3b.sh     # smaller quant
 #
 # 35B MoE with 3B active per token, plus a 20B n-gram embedding table that
-# every quant ships as its own second file. UD-Q4_K_XL is 24.7 GB of weights
-# + an 11.5 GB table.
+# every quant ships as its own second file. UD-Q6_K_XL is 30.5 GB of weights
+# + a 21.8 GB table. Why Q6 and not Q4: README.md, "Qwen4-35B-A3B".
 
 set -euo pipefail
 
@@ -26,7 +26,7 @@ llama_resolve_bind
 # Its own subdirectory: every Qwen GGUF repo names its projector
 # mmproj-BF16.gguf, so sharing ~/.huggingface/Qwen with the 27B would clobber.
 MODEL_DIR="${LLAMA_MODEL_DIR:-$HOME/.huggingface/Qwen}/Qwen4-35B-A3B-GGUF"
-QUANT="${LLAMA_QUANT:-UD-Q4_K_XL}"
+QUANT="${LLAMA_QUANT:-UD-Q6_K_XL}"
 if ! MODEL=$(llama_first_shard "$MODEL_DIR/$QUANT" "Qwen4-35B-A3B-$QUANT"); then
     echo "Error: Qwen4-35B-A3B $QUANT not found in $MODEL_DIR/$QUANT"
     echo "Download with:"
