@@ -321,9 +321,11 @@ on its behalf, so the server is what gets confined. Tool calls a model emits
 are executed by the *client* (the agent in the VM), never on the host, unless
 server-side tools are switched on.
 
-> **Not yet run on macOS.** `lib/launch.sh` was written against the llama.cpp
-> v1.1.1 flag list and exercised with stub binaries on Linux. Before relying
-> on it, run `tools/sandbox-selftest.sh` and one real launch on the Mac.
+> **Half verified.** `tools/sandbox-selftest.sh` passes on the Mac
+> (2026-12-13): the profile compiles and all ten checks hold. Still unverified:
+> a real launch. The self-test runs `ls`, `cat` and `nc` under the profile, not
+> `llama-server`, so it says nothing about Metal or model loading inside the
+> sandbox.
 
 Two layers, both in `lib/launch.sh`.
 
