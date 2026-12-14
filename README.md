@@ -15,6 +15,12 @@ The current model is **Qwen3.8-27B**. `qwen3.6-27b.sh` and the top-level
 `profiles/*.env` it reads are the previous generation, kept only so an
 existing 3.6 download keeps working.
 
+Two Qwen4-architecture models are also configured: **Qwen4-35B-A3B** and
+**Qwen3.8-Flash-Next**. Their launchers are sandboxed -- see
+[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Qwen4-35B-A3B has
+been run on the M3 Max, sandboxed and not; Flash-Next has not, so what is said
+about it below comes from its model card and the llama.cpp source.
+
 ## Quick Start
 
 ```bash
@@ -32,6 +38,10 @@ LLAMA_PORT=9000 ~/.config/llama-server/models/qwen3.8-27b.sh
 
 # Serve a VM on the host-only bridge (see "Serving a VM client")
 LLAMA_HOST=192.168.64.1 ~/.config/llama-server/models/qwen3.8-27b.sh coding
+
+# Qwen4-35B-A3B / Qwen3.8-Flash-Next, sandboxed; same profiles and variables
+~/.config/llama-server/models/qwen4-35b-a3b.sh
+~/.config/llama-server/models/qwen3.8-flash-next.sh thinking
 ```
 
 ## Structure
@@ -45,9 +55,19 @@ profiles/       Reusable parameter presets
     coding.env
     thinking.env
     instruct.env
+  qwen4/        Qwen4-architecture sampling sets (35B-A3B and Flash-Next)
+    coding.env
+    thinking.env
+    instruct.env
 models/         Per-model launcher scripts
   qwen3.6-27b.sh
   qwen3.8-27b.sh
+  qwen4-35b-a3b.sh        sandboxed
+  qwen3.8-flash-next.sh   sandboxed
+lib/
+  launch.sh     Shared by the sandboxed launchers: flag checks, sandbox profile
+tools/
+  sandbox-selftest.sh     Proves on this Mac that the sandbox denies what it should
 ```
 
 ## Requirements
@@ -67,19 +87,41 @@ relocatable and compile from source regardless.
 The scripts find the binary via `which llama-server`, falling back to
 `~/repositories/llama.cpp/build/bin/llama-server`, or set `LLAMA_SERVER`.
 
+The Qwen4-architecture models need llama.cpp **v1.1.1 or newer**: both GGUFs
+declare `general.architecture = qwen4exp`, and Qwen4-35B-A3B support landed in
+`model: qwen4` (ggml-org/llama.cpp#33626), which is in the v1.1.1 tag.
+Homebrew's stable formula is v1.1.1 (checked 2026-12-13), so
+`brew upgrade llama.cpp` is enough. Several `qwen4exp` fixes are on master
+only -- fused QKV (#33853) and two MTP changes (#33702, #33778) -- so if
+output or draft acceptance looks wrong, that is the first thing to rule out.
+
 ## Environment Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `LLAMA_SERVER` | auto-detect | Path to llama-server binary |
-| `LLAMA_HOST` | `127.0.0.1` | Bind address (3.8 script only) |
+| `LLAMA_HOST` | `127.0.0.1` | Bind address (not the 3.6 script) |
 | `LLAMA_PORT` | 8001 | Server port |
-| `LLAMA_CTX_SIZE` | 65536 | Context window size |
-| `LLAMA_QUANT` | `UD-Q4_K_XL` | Quant to load (3.8 script only) |
+| `LLAMA_CTX_SIZE` | 65536 | Context window size. Default is 262144 for Qwen4-35B-A3B |
+| `LLAMA_QUANT` | per model | Quant to load (not the 3.6 script). `UD-Q4_K_XL` for the 27B, `UD-Q6_K_XL` for Qwen4-35B-A3B, `UD-Q2_K_XL` for Flash-Next |
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
-| `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (3.8 script only) |
+| `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (not the 3.6 script). The Qwen4-architecture models each use a subdirectory of it |
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
-| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding |
+| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding. Unset by default for Flash-Next, whose projector has not been loaded yet |
+
+Sandboxed launchers only:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LLAMA_SANDBOX` | 1 | Set to 0 to run without the macOS sandbox (prints a warning) |
+| `LLAMA_SANDBOX_READ` | unset | Extra read-only directories, colon-separated |
+| `LLAMA_SANDBOX_PRINT` | 0 | Set to 1 to print the sandbox profile and exit |
+| `LLAMA_API_KEY` | unset | llama-server's own variable for `--api-key`; passed through |
+| `LLAMA_REASONING_PRESERVE` | 1 | Set to 0 to pass `--no-reasoning-preserve` |
+| `LLAMA_MTP_MODEL` | see script | Flash-Next only: path of the MTP head |
+
+`--host` and `--port` are refused as extra arguments there; use `LLAMA_HOST`
+and `LLAMA_PORT`.
 
 ### Setting them once: `local.env`
 
@@ -182,6 +224,123 @@ measured in Low Power mode; the ratio is what matters) to
 save memory that machine has to spare. Set `LLAMA_KV_Q8=1` only when context
 size is genuinely memory-constrained.
 
+### Qwen4-35B-A3B
+
+35B MoE with 3B active per token, plus a 20B n-gram embedding table that every
+quant ships as its own second file. Native context 1,048,576. Apache-2.0.
+It gets its own subdirectory because every Qwen GGUF repo names its projector
+`mmproj-BF16.gguf`.
+
+```bash
+hf download unsloth/Qwen4-35B-A3B-GGUF \
+    --include "UD-Q6_K_XL/*" --include "mmproj-BF16.gguf" \
+    --local-dir ~/.huggingface/Qwen/Qwen4-35B-A3B-GGUF
+```
+
+| Quant | Weights + table | Mean KLD | Notes |
+|-------|-----------------|----------|-------|
+| `UD-Q4_K_XL` | 24.7 + 11.5 GB | 0.0375 | |
+| `UD-Q5_K_XL` | 27.8 + 15.4 GB | 0.0278 | |
+| `UD-Q6_K_XL` | 30.5 + 21.8 GB | 0.0247 | Default |
+| `UD-Q8_K_XL` | 40.5 + 21.8 GB | 0.0171 | |
+
+The default is `UD-Q6_K_XL`, unlike the 27B's Q4, because the reason for Q4
+there carries little weight here: only 3B parameters are read per token, and
+Q6 still generates 55-74 tok/s (below). What Q6 buys is less clear-cut. Unsloth's
+figures (KLD above, from https://unsloth.ai/docs/models/qwen4) show
+divergence from the original a third lower than Q4, and Q6 bundles the Q8_0
+n-gram table instead of IQ4_NL; but their task accuracy is flat from Q4 to Q8
+(95.0 / 94.9 / 94.8%, BF16 95.3%), tool calling included. So this is a bet
+that lower divergence matters over long agent runs, at a speed cost that has
+not been isolated: Q4 was never timed in High Power mode.
+
+- **MTP is built into every quant**, so the launcher passes only
+  `--spec-type draft-mtp --spec-draft-n-max 2`, no `--model-draft`.
+  `LLAMA_MTP=0` disables it.
+- **The table is a lookup, not a matmul.** llama.cpp registers
+  `per_layer_token_embd` as an input-layer `GET_ROWS` tensor, like
+  `token_embd`, so a token reads a few rows of it rather than all of it. The
+  measurements below bear that out: a 36 GB download runs ~3x faster than the
+  17.6 GB dense 27B, because only 3B parameters are active per token.
+
+**Context defaults to 262144**, four times the other launchers, because agent
+sessions reached 48K tokens within minutes. It is not set to the native 1M:
+
+- The KV cache is allocated for the whole window at load. From the GGUF
+  header (10 attention layers, 2 KV heads of 256) that is roughly 24 KB a
+  token: about 6 GB at 262144 and about 25 GB at 1M, next to a 52 GB model on
+  a machine that also hosts the VM. An estimate -- the load log prints the
+  real figure.
+- Losing a slot means reprocessing it. At ~650 tok/s a full 262144 window
+  takes about 7 minutes; a full 1M window takes about 27.
+- Unsloth's long-context check stops at 128K.
+
+`LLAMA_CTX_SIZE=1048576` is there when a task needs it. Keep the client's
+`contextWindow` equal to whatever is running.
+
+Measured on the M3 Max, `coding` profile, MTP on, real agent traffic from the
+VM rather than a benchmark:
+
+| | `UD-Q6_K_XL`, High Power | `UD-Q4_K_XL`, power mode not recorded | Qwen3.8-27B Q4, High Power |
+|---|---|---|---|
+| Prompt processing, prompts over ~2000 tokens | 605-685 tok/s | 330-430 tok/s | 138 tok/s |
+| Generation | 55-74 tok/s, median 63 | 37-55 tok/s | 15-16 tok/s |
+| MTP draft acceptance per request | 0.62-0.89, median 0.76 | 0.55-1.0, median 0.75 | |
+
+**The two Qwen4 columns do not compare quants.** A larger quant cannot be
+faster, so the Q4 run was evidently in a lower power state; the gap is the
+power-mode effect described in the performance notes, not Q6 against Q4.
+
+Short prompts report far lower prompt-processing rates (around 100-200 tok/s
+for 20-50 tokens); that is fixed per-request overhead, not a slowdown. A cold
+45,937-token prompt took 72 s on Q6.
+- **Reasoning is preserved across turns.** The 27B launcher passes
+  `--no-reasoning-preserve`; these do not, because the Qwen4-architecture
+  cards keep `preserve_thinking` on by default and credit it with better KV
+  cache reuse. That is the opposite trade from the 27B section above and has
+  not been measured here; `LLAMA_REASONING_PRESERVE=0` switches it.
+
+### Qwen3.8-Flash-Next
+
+125B MoE with 6B active, plus a 51B n-gram table: the August 2026 preview of
+the Qwen4 architecture. Native context 262,144. License is
+`qwen-community-1.0`, not Apache.
+
+**On 96 GB this only runs at 2-3 bits.** `UD-Q4_K_XL` is 111 GB.
+
+```bash
+hf download unsloth/Qwen3.8-Flash-Next-GGUF \
+    --include "UD-Q2_K_XL/*" --include "mmproj-BF16.gguf" \
+    --local-dir ~/.huggingface/Qwen/Qwen3.8-Flash-Next-GGUF
+```
+
+| Quant | Weights + table | Total | On 96 GB |
+|-------|-----------------|-------|----------|
+| `UD-IQ2_XS` | 47.0 + 28.8 GB | 75.8 GB | Fits |
+| `UD-Q2_K_XL` | 50.8 + 28.8 GB | 79.6 GB | Default: fits even with the table fully resident |
+| `UD-IQ3_XXS` | 54.8 + 28.8 GB | 83.6 GB | Tight |
+| `UD-Q3_K_XL` | 60.7 + 28.8 GB | 89.5 GB | Only if most of the table stays on disk |
+| `UD-Q4_K_XL` | 82.5 + 28.8 GB | 111.3 GB | Does not fit |
+
+Whether a 125B model at ~2.5 bits beats Qwen4-35B-A3B at 6-8 bits on the same
+machine is an open question, and the reason both are configured. The default
+quant is a guess that errs toward fitting, not a measured optimum.
+
+MTP is a separate file here and is used only if present:
+
+```bash
+hf download unsloth/Qwen3.8-Flash-Next-GGUF \
+    --include "MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf" \
+    --local-dir ~/.huggingface/Qwen/Qwen3.8-Flash-Next-GGUF
+```
+
+Use that self-contained head (2.8 GB), not the smaller `shared-` ones: those
+borrow tensors from the main model, which mainline llama.cpp has no code for.
+Unsloth's `MTP/README.md` says stock llama.cpp cannot use these heads at all;
+v1.1.1 does have an MTP block in `src/models/qwen4exp.cpp`, so that may be
+out of date. Confirm in the log: `draft acceptance = ...` appears only when
+speculation is actually running.
+
 ## Serving a VM client
 
 A VM on the host-only bridge reaches the host at `192.168.64.1`. The server has
@@ -196,6 +355,77 @@ bridge only, not on Wi-Fi/Ethernet. The script warns on any non-loopback bind.
 
 The client side (pi provider, aliases) is configured in the dotfiles
 repository and needs nothing from this directory.
+
+## Isolation (Qwen4-35B-A3B, Qwen3.8-Flash-Next)
+
+A GGUF is data. A model reaches the host only through what `llama-server` does
+on its behalf, so the server is what gets confined. Tool calls a model emits
+are executed by the *client* (the agent in the VM), never on the host, unless
+server-side tools are switched on.
+
+> **Verified on the Mac (2026-12-13), for Qwen4-35B-A3B.**
+> `tools/sandbox-selftest.sh` passes all ten checks, and a sandboxed launch
+> loads the model, serves the VM and runs at full speed: prompt processing
+> 350-430 tok/s sandboxed against 330-390 without, generation 38-54 against
+> 37-55. No measurable cost, so Metal is working inside the sandbox.
+> Flash-Next has not been launched.
+
+Two layers, both in `lib/launch.sh`.
+
+**1. llama-server's own switches.** Everything here is off by default
+upstream; the launcher makes that non-negotiable.
+
+| Closed | How |
+|--------|-----|
+| Server-side tools (`--tools`: `read_file`, `write_file`, `exec_shell_command`, ...), `--agent`, MCP | Refused as arguments; `--no-agent` passed last |
+| Configuration through the environment | Every `LLAMA_ARG_*` is unset: llama-server reads each option from one (`LLAMA_ARG_TOOLS`, ...) |
+| Client reading host files (`--media-path`), server writing them (`--slot-save-path`, `--log-file`, `--log-prompts-dir`), `POST /props` | Refused |
+| Downloads (`-hf`, `--model-url`, ...) | Refused; `--offline` |
+| Web UI, MCP proxy, `/slots` | `--no-ui`, `--no-ui-mcp-proxy`, `--no-slots` |
+| Binding every interface | `0.0.0.0` and `::` refused |
+
+**2. macOS sandbox (`sandbox-exec`).** For what a flag cannot promise: a bug
+in the server, or behaviour with no off switch. v1.1.1 has two of the latter:
+it downloads `image_url` links itself, and it runs `ffmpeg` for video input.
+
+| Denied to the server process | |
+|------|---|
+| Reading `/Users`, `/Volumes`, `/private/tmp`, `/private/var/folders` | Except the directories holding the binary, the GGUFs in use, and a private scratch directory |
+| Writing anywhere | Except that scratch directory and Metal's shader cache |
+| Outbound network | All of it. Inbound only on the serving port |
+| Starting any other program | Including a shell and `ffmpeg` |
+| Opening apps or URLs, Apple Events, clipboard, writing preferences | |
+
+What it does **not** do:
+
+- **It is a deny-list, not a jail.** System files outside those roots stay
+  readable, and Mach and IOKit services stay reachable, because Metal needs
+  them and enumerating exactly which requires iterating on the real machine.
+- **It does not authenticate clients.** Anything that can reach the bind
+  address can use the model. Set `LLAMA_API_KEY` if the bridge is shared.
+- **It does not cover `qwen3.8-27b.sh` or `qwen3.6-27b.sh`.**
+- `sandbox-exec` is marked deprecated by Apple, though it still ships and is
+  what Bazel and Nix use. The alternative with a hard boundary, running the
+  server inside the VM, gives up Metal.
+
+Verify and inspect:
+
+```bash
+# Runs ls/cat/touch/sh/nc under the same profile and checks each is denied
+~/.config/llama-server/tools/sandbox-selftest.sh
+
+# Print the profile a launch would use, without launching
+LLAMA_SANDBOX_PRINT=1 ~/.config/llama-server/models/qwen4-35b-a3b.sh
+```
+
+The self-test cannot tell whether Metal still works inside the sandbox; only a
+launch can. After a macOS or llama.cpp upgrade, compare prompt-processing
+speed with `LLAMA_SANDBOX=0` once -- a silent CPU fallback looks like the
+`-ngl 0` row in the performance notes. Denials are logged by the kernel under
+the `Sandbox` sender (Console.app).
+
+If llama.cpp's libraries live under `/Users` (a Homebrew prefix other than
+`/opt/homebrew` or `/usr/local`), add that prefix to `LLAMA_SANDBOX_READ`.
 
 ## Parameter Reference (Qwen3.8)
 
@@ -216,6 +446,22 @@ defaults to 65536. That default is about fill time, not memory -- a 65536-token
 KV cache costs only ~0.7 GB here, so the constraint is how long you will wait
 to process a cold window at ~138 tok/s. Keep `contextWindow` in any client
 config consistent with whatever `--ctx-size` actually runs.
+
+## Parameter Reference (Qwen4 architecture)
+
+Sources: https://huggingface.co/Qwen/Qwen4-35B-A3B and
+https://huggingface.co/Qwen/Qwen3.8-Flash-Next. Both cards publish the same
+two sets, which are also the Qwen3.8 values above; `profiles/qwen4/` holds
+them separately so the generations can diverge.
+
+| Use Case | temp | top_p | top_k | presence_penalty |
+|----------|------|-------|-------|-----------------|
+| Thinking / coding | 1.0 | 0.95 | 20 | 0.0 |
+| Non-thinking | 0.7 | 0.80 | 20 | 1.5 |
+
+Qwen4-35B-A3B also takes `reasoning_effort` (`xhigh`, `high` -- the default --
+`low`, `off`) per request; `enable_thinking=false`, which the `instruct`
+profile sets, is equivalent to `off`.
 
 ## Performance notes (measured, M3 Max + Metal)
 
