@@ -17,9 +17,10 @@ existing 3.6 download keeps working.
 
 Two Qwen4-architecture models are also configured: **Qwen4-35B-A3B** and
 **Qwen3.8-Flash-Next**. Their launchers are sandboxed -- see
-[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Qwen4-35B-A3B has
-been run on the M3 Max, sandboxed and not; Flash-Next has not, so what is said
-about it below comes from its model card and the llama.cpp source.
+[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Both have been run
+on the M3 Max through their launchers, and both have measured figures below.
+Where those sections cite sizes or architecture, that comes from the model
+cards and the llama.cpp source.
 
 ## Quick Start
 
@@ -107,7 +108,7 @@ output or draft acceptance looks wrong, that is the first thing to rule out.
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
 | `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (not the 3.6 script). The Qwen4-architecture models each use a subdirectory of it |
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
-| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding. Unset by default for Flash-Next, whose projector has not been loaded yet |
+| `LLAMA_IMAGE_MIN_TOKENS` | 1024 | Minimum image tokens; Qwen-VL needs this for grounding. Every launcher's projector asks for 1024 at load |
 
 Sandboxed launchers only:
 
@@ -306,6 +307,24 @@ for 20-50 tokens); that is fixed per-request overhead, not a slowdown. A cold
 the Qwen4 architecture. Native context 262,144. License is
 `qwen-community-1.0`, not Apache.
 
+**Runs on the M3 Max (2026-12-15)** through `qwen3.8-flash-next.sh` and
+works well in use. One agent session from the VM, `UD-Q2_K_XL`, default
+65536 context, power mode not recorded, **no MTP** (the log has no
+`draft acceptance` line, so speculation was not running):
+
+| | Qwen3.8-Flash-Next `UD-Q2_K_XL`, no MTP | Qwen4-35B-A3B `UD-Q6_K_XL` + MTP, High Power |
+|---|---|---|
+| Prompt processing, prompts over ~2000 tokens | 350-377 tok/s | 605-685 tok/s |
+| Largest prompt | 6,771 tokens in 17.1 s | 45,937 tokens in 72 s (cold) |
+| Generation | 30-33 tok/s, median 31 | 55-74 tok/s, median 63 |
+
+Generation eased from ~33 to ~30-31 tok/s as the session grew from 2K to 28K
+tokens. Prompts under ~200 tokens report 100-210 tok/s, the same fixed
+per-request overhead as on the 35B. The columns are not a like-for-like
+comparison: the power mode differs or is unknown, and only the 35B had MTP.
+The projector loaded, and printed the 1024-image-token grounding warning, so
+the launcher now passes `--image-min-tokens 1024` as the others do.
+
 **On 96 GB this only runs at 2-3 bits.** `UD-Q4_K_XL` is 111 GB.
 
 ```bash
@@ -341,6 +360,11 @@ v1.1.1 does have an MTP block in `src/models/qwen4exp.cpp`, so that may be
 out of date. Confirm in the log: `draft acceptance = ...` appears only when
 speculation is actually running.
 
+Every launcher prints an `MTP:` line at startup -- `on`, `off (LLAMA_MTP=0)`,
+or `off -- not found` followed by the download command for the missing head.
+A missing head is not an error: the server starts without speculation. That is
+how the measured run above ended up without MTP.
+
 ## Serving a VM client
 
 A VM on the host-only bridge reaches the host at `192.168.64.1`. The server has
@@ -368,7 +392,8 @@ server-side tools are switched on.
 > loads the model, serves the VM and runs at full speed: prompt processing
 > 350-430 tok/s sandboxed against 330-390 without, generation 38-54 against
 > 37-55. No measurable cost, so Metal is working inside the sandbox.
-> Flash-Next has not been launched.
+> Flash-Next has since been launched through its launcher (2026-12-15) and
+> works; it was not timed with and without the sandbox.
 
 Two layers, both in `lib/launch.sh`.
 
