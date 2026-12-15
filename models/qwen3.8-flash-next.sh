@@ -34,7 +34,9 @@ if ! MODEL=$(llama_first_shard "$MODEL_DIR/$QUANT" "Qwen3.8-Flash-Next-$QUANT");
 fi
 
 llama_base_cmd
-llama_add_mmproj "$MODEL_DIR/mmproj-BF16.gguf"
+# 1024: this projector prints the same load-time warning as the others
+# ("Qwen-VL models require at minimum 1024 image tokens ... on grounding tasks").
+llama_add_mmproj "$MODEL_DIR/mmproj-BF16.gguf" 1024
 
 # MTP speculative decoding. Here the head is a separate file and must be passed
 # explicitly: llama.cpp does not look in MTP/ by itself. Used only if it was
