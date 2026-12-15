@@ -65,6 +65,7 @@ models/         Per-model launcher scripts
   qwen3.8-27b.sh
   qwen4-35b-a3b.sh        sandboxed
   qwen3.8-flash-next.sh   sandboxed
+  qwen3.8-flash-next-q3.sh  the same at UD-Q3_K_XL, for when memory allows
 lib/
   launch.sh     Shared by the sandboxed launchers: flag checks, sandbox profile
 tools/
@@ -344,6 +345,22 @@ hf download unsloth/Qwen3.8-Flash-Next-GGUF \
 Whether a 125B model at ~2.5 bits beats Qwen4-35B-A3B at 6-8 bits on the same
 machine is an open question, and the reason both are configured. The default
 quant is a guess that errs toward fitting, not a measured optimum.
+
+**On a 128 GB machine that also hosts VMs**, count what is left after them,
+not the total. Only the GPU weights, MTP head, KV and compute buffers must stay
+resident; the n-gram table is memory-mapped and paged in by row. Against
+128 GB with 20 + 35 GB of VMs (~65 GB left after macOS, an estimate):
+
+| Quant | Resident (estimated) | Fits beside both VMs |
+|-------|----------------------|----------------------|
+| `UD-Q2_K_XL` | ~57-59 GB | Yes: `qwen3.8-flash-next.sh` |
+| `UD-IQ3_XXS` | ~61-63 GB | Tight |
+| `UD-Q3_K_XL` | ~67-69 GB | No: `qwen3.8-flash-next-q3.sh`, with the 35 GB VM shut down |
+
+The estimates are not measured; the load log's `Metal_Mapped model buffer
+size`, `KV buffer size` and `compute buffer size` lines give the real figures.
+Over budget, the server still starts: macOS compresses or swaps the VMs to make
+room and table lookups go to disk, so everything slows instead of failing.
 
 MTP is a separate file here and is used only if present:
 
