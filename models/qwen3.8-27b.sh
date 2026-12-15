@@ -129,8 +129,22 @@ fi
 
 # MTP speculative decoding. Opt out with LLAMA_MTP=0; skipped automatically if
 # the draft model was not downloaded. Costs ~1-2 GB extra.
-if [[ "${LLAMA_MTP:-1}" != "0" && -f "$MTP_MODEL" ]]; then
+if [[ "${LLAMA_MTP:-1}" == "0" ]]; then
+    MTP_STATUS="off (LLAMA_MTP=0)"
+elif [[ -f "$MTP_MODEL" ]]; then
     CMD+=(--model-draft "$MTP_MODEL" --spec-type draft-mtp --spec-draft-n-max 2)
+    MTP_STATUS="on ($MTP_MODEL)"
+else
+    MTP_STATUS="off -- not found: $MTP_MODEL"
+fi
+# After the banner, since the command is built below it. Starting without MTP
+# works, just slower, so this is a hint, not an error.
+echo "MTP:     $MTP_STATUS"
+if [[ "${LLAMA_MTP:-1}" != "0" && ! -f "$MTP_MODEL" ]]; then
+    echo "         Download with:"
+    echo "           hf download unsloth/Qwen3.8-27B-GGUF \\"
+    echo "               --include 'MTP/$(basename "$MTP_MODEL")' \\"
+    echo "               --local-dir $MODEL_DIR"
 fi
 
 # Add extra args from profile

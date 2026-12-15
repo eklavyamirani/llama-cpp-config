@@ -29,6 +29,7 @@ if ! MODEL=$(llama_first_shard "$MODEL_DIR/$QUANT" "Qwen3.8-Flash-Next-$QUANT");
     echo "Download with:"
     echo "  hf download unsloth/Qwen3.8-Flash-Next-GGUF \\"
     echo "      --include '$QUANT/*' --include 'mmproj-BF16.gguf' \\"
+    echo "      --include 'MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf' \\"
     echo "      --local-dir $MODEL_DIR"
     exit 1
 fi
@@ -44,15 +45,31 @@ llama_add_mmproj "$MODEL_DIR/mmproj-BF16.gguf" 1024
 # head (2.8 GB) -- the smaller "shared-" heads borrow tensors from the main
 # model, which mainline llama.cpp cannot do.
 MTP_MODEL="${LLAMA_MTP_MODEL:-$MODEL_DIR/MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf}"
-if [[ "${LLAMA_MTP:-1}" != "0" && -f "$MTP_MODEL" ]]; then
+MTP_MISSING=0
+if [[ "${LLAMA_MTP:-1}" == "0" ]]; then
+    MTP_STATUS="off (LLAMA_MTP=0)"
+elif [[ -f "$MTP_MODEL" ]]; then
     CMD+=(--model-draft "$MTP_MODEL" --spec-type draft-mtp --spec-draft-n-max 2)
     READ_FILES+=("$MTP_MODEL")
+    MTP_STATUS="on ($MTP_MODEL)"
+else
+    MTP_STATUS="off -- not found: $MTP_MODEL"
+    MTP_MISSING=1
 fi
 
 echo "=== Qwen3.8-Flash-Next ==="
 echo "Profile: $PROFILE"
 echo "Quant:   $QUANT"
 echo "Model:   $MODEL"
+echo "MTP:     $MTP_STATUS"
 echo "Binary:  $LLAMA_SERVER"
+# Starting without MTP works, just slower, so this is a hint, not an error.
+# Only the default head has a known download path.
+if [[ "$MTP_MISSING" == "1" && -z "${LLAMA_MTP_MODEL:-}" ]]; then
+    echo "         Download with:"
+    echo "           hf download unsloth/Qwen3.8-Flash-Next-GGUF \\"
+    echo "               --include 'MTP/mtp-Qwen3.8-Flash-Next-Q4_K_M.gguf' \\"
+    echo "               --local-dir $MODEL_DIR"
+fi
 
 llama_exec "$@"

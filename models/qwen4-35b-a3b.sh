@@ -49,12 +49,16 @@ llama_add_mmproj "$MODEL_DIR/mmproj-BF16.gguf" 1024
 # download. Opt out with LLAMA_MTP=0.
 if [[ "${LLAMA_MTP:-1}" != "0" ]]; then
     CMD+=(--spec-type draft-mtp --spec-draft-n-max 2)
+    MTP_STATUS="on (built into the model)"
+else
+    MTP_STATUS="off (LLAMA_MTP=0)"
 fi
 
 echo "=== Qwen4-35B-A3B ==="
 echo "Profile: $PROFILE"
 echo "Quant:   $QUANT"
 echo "Model:   $MODEL"
+echo "MTP:     $MTP_STATUS"
 echo "Binary:  $LLAMA_SERVER"
 
 llama_exec "$@"

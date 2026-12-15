@@ -360,6 +360,11 @@ v1.1.1 does have an MTP block in `src/models/qwen4exp.cpp`, so that may be
 out of date. Confirm in the log: `draft acceptance = ...` appears only when
 speculation is actually running.
 
+Every launcher prints an `MTP:` line at startup -- `on`, `off (LLAMA_MTP=0)`,
+or `off -- not found` followed by the download command for the missing head.
+A missing head is not an error: the server starts without speculation. That is
+how the measured run above ended up without MTP.
+
 ## Serving a VM client
 
 A VM on the host-only bridge reaches the host at `192.168.64.1`. The server has
