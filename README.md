@@ -17,9 +17,10 @@ existing 3.6 download keeps working.
 
 Two Qwen4-architecture models are also configured: **Qwen4-35B-A3B** and
 **Qwen3.8-Flash-Next**. Their launchers are sandboxed -- see
-[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Qwen4-35B-A3B has
-been run on the M3 Max, sandboxed and not; Flash-Next has not, so what is said
-about it below comes from its model card and the llama.cpp source.
+[Isolation](#isolation-qwen4-35b-a3b-qwen38-flash-next). Both have been run
+on the M3 Max through their launchers. Qwen4-35B-A3B has measured figures
+below; Flash-Next was confirmed working (2026-12-15) but nothing was measured,
+so its numbers below still come from its model card and the llama.cpp source.
 
 ## Quick Start
 
@@ -306,6 +307,10 @@ for 20-50 tokens); that is fixed per-request overhead, not a slowdown. A cold
 the Qwen4 architecture. Native context 262,144. License is
 `qwen-community-1.0`, not Apache.
 
+**Runs on the M3 Max (2026-12-15)** through `qwen3.8-flash-next.sh` and
+works well in use. No speed, memory or MTP-acceptance figures recorded yet --
+add them here, and say which quant and power mode they came from.
+
 **On 96 GB this only runs at 2-3 bits.** `UD-Q4_K_XL` is 111 GB.
 
 ```bash
@@ -368,7 +373,8 @@ server-side tools are switched on.
 > loads the model, serves the VM and runs at full speed: prompt processing
 > 350-430 tok/s sandboxed against 330-390 without, generation 38-54 against
 > 37-55. No measurable cost, so Metal is working inside the sandbox.
-> Flash-Next has not been launched.
+> Flash-Next has since been launched through its launcher (2026-12-15) and
+> works; it was not timed with and without the sandbox.
 
 Two layers, both in `lib/launch.sh`.
 
