@@ -24,6 +24,21 @@ cards and the llama.cpp source.
 
 ## Quick Start
 
+Clone into `~/repositories`, then link it to `~/.config/llama-server`, the path
+every command in this README uses (note that it differs from the repo name):
+
+```bash
+git clone https://github.com/eklavyamirani/llama-cpp-config.git ~/repositories/llama-cpp-config
+mkdir -p ~/.config
+ln -sn ~/repositories/llama-cpp-config ~/.config/llama-server
+```
+
+`~/.config/llama-server` must not exist beforehand: if it is a real directory,
+`ln` creates the link *inside* it. Move an old copy aside first, and carry over
+its `local.env` if it has one.
+
+Then run a model:
+
 ```bash
 # Qwen3.8-27B for coding (default), loopback only
 ~/.config/llama-server/models/qwen3.8-27b.sh
