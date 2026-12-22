@@ -58,6 +58,9 @@ LLAMA_HOST=192.168.64.1 ~/.config/llama-server/models/qwen3.8-27b.sh coding
 # Qwen4-35B-A3B / Qwen3.8-Flash-Next, sandboxed; same profiles and variables
 ~/.config/llama-server/models/qwen4-35b-a3b.sh
 ~/.config/llama-server/models/qwen3.8-flash-next.sh thinking
+
+# On a 24 GB MacBook Air
+~/.config/llama-server/models/qwen4-35b-a3b-24gb.sh
 ```
 
 ## Structure
@@ -79,6 +82,7 @@ models/         Per-model launcher scripts
   qwen3.6-27b.sh
   qwen3.8-27b.sh
   qwen4-35b-a3b.sh        sandboxed
+  qwen4-35b-a3b-24gb.sh   the same sized for a 24 GB Mac (MacBook Air M4)
   qwen3.8-flash-next.sh   sandboxed
   qwen3.8-flash-next-q3.sh  the same at UD-Q3_K_XL, for when memory allows
 lib/
@@ -119,8 +123,8 @@ output or draft acceptance looks wrong, that is the first thing to rule out.
 | `LLAMA_SERVER` | auto-detect | Path to llama-server binary |
 | `LLAMA_HOST` | `127.0.0.1` | Bind address (not the 3.6 script) |
 | `LLAMA_PORT` | 8001 | Server port |
-| `LLAMA_CTX_SIZE` | 65536 | Context window size. Default is 262144 for Qwen4-35B-A3B |
-| `LLAMA_QUANT` | per model | Quant to load (not the 3.6 script). `UD-Q4_K_XL` for the 27B, `UD-Q6_K_XL` for Qwen4-35B-A3B, `UD-Q2_K_XL` for Flash-Next |
+| `LLAMA_CTX_SIZE` | 65536 | Context window size. Default is 262144 for Qwen4-35B-A3B, 32768 for its 24 GB launcher |
+| `LLAMA_QUANT` | per model | Quant to load (not the 3.6 script). `UD-Q4_K_XL` for the 27B, `UD-Q6_K_XL` for Qwen4-35B-A3B (`UD-IQ2_M` for its 24 GB launcher), `UD-Q2_K_XL` for Flash-Next |
 | `LLAMA_MTP` | 1 | Set to 0 to disable MTP speculative decoding |
 | `LLAMA_MODEL_DIR` | `~/.huggingface/Qwen` | Where the GGUFs live (not the 3.6 script). The Qwen4-architecture models each use a subdirectory of it |
 | `LLAMA_KV_Q8` | 0 | Set to 1 for a q8_0 KV cache (slower here; see below) |
@@ -316,6 +320,53 @@ for 20-50 tokens); that is fixed per-request overhead, not a slowdown. A cold
   cards keep `preserve_thinking` on by default and credit it with better KV
   cache reuse. That is the opposite trade from the 27B section above and has
   not been measured here; `LLAMA_REASONING_PRESERVE=0` switches it.
+
+#### On a 24 GB MacBook Air (M4)
+
+`qwen4-35b-a3b-24gb.sh` is the launcher above with `UD-IQ2_M`, a 32768 context
+and a 2 GB prompt cache. **Not yet run on an Air**; what follows is computed or
+quoted, as marked.
+
+```bash
+hf download unsloth/Qwen4-35B-A3B-GGUF \
+    --include "UD-IQ2_M/*" --include "mmproj-BF16.gguf" \
+    --local-dir ~/.huggingface/Qwen/Qwen4-35B-A3B-GGUF
+```
+
+The limit is not 24 GB but Metal's working set, reported as
+[17.76 GiB on a 24 GB M4 Pro](https://www.kartit.net/blog/qwen38-27b-24gb-macbook/).
+llama.cpp leaves 1 GiB of that free, so ~16.8 GiB is usable. The 11.5 GB n-gram
+table does not count: it is read from disk.
+
+| Quant | Download | GPU memory, text only | With vision | Mean KLD | Fully on GPU |
+|-------|----------|-----------|-------------|----------|--------------|
+| `UD-IQ2_XS` | 24.5 GB | 13.6 GiB | 14.4 GiB | 0.162 | Yes, with ~2 GB more for other apps |
+| `UD-IQ2_M` | 26.6 GB | 15.6 GiB | 16.4 GiB | 0.108 | **Default** |
+| `UD-Q2_K_XL` | 27.7 GB | 16.6 GiB | 17.4 GiB | 0.093 | Only without the projector |
+| `UD-IQ3_XXS` | 28.7 GB | 17.5 GiB | 18.4 GiB | 0.076 | No |
+| `UD-IQ4_XS` | 32.0 GB | 20.6 GiB | 21.5 GiB | 0.053 | No |
+
+GPU memory is weights + KV + MTP + compute buffers at 32768 context, from
+llama.cpp v1.2.0's own allocations on a CPU build, so Metal's compute buffers
+may differ a little. The startup log has the real figures; the limit is its
+`recommendedMaxWorkingSetSize` line. A quant that does not fit still starts:
+llama.cpp moves part of it to the CPU, which is slower.
+
+- **Why not `UD-IQ4_XS`**, which Unsloth suggests for 24 GB: on a
+  [24 GB M5 Pro Mac mini](https://halfpennymac.com/qwen4-35b-a3b-24gb-mac-mini-benchmark)
+  it ran, but reached 8.5 GB of swap during a compile, on a headless machine.
+  The cost of 2-bit is real but small in Unsloth's tests: 94.3% task accuracy
+  against 95.2%, and tool calling within noise of Q8.
+- **Why 32768 context**: 65536 adds ~1 GiB, which no longer fits with vision,
+  and a cold window takes minutes to process on this chip. Set the client's
+  `contextWindow` to match.
+- **Expect roughly 25 tok/s** generation and 150-200 tok/s prompt processing.
+  An estimate, scaled from the M3 Max by memory bandwidth (120 vs ~300 GB/s) and
+  GPU cores. The Air has no fan, so long runs will slow down further.
+- **Do not raise `iogpu.wired_limit_mb`** to fit a bigger quant. The M4 Pro above
+  kernel-panicked when overfilled, and again after raising it.
+- **Skip Qwen3.8-27B here.** That M4 Pro managed 12.6 tok/s at `UD-Q3_K_XL`; the
+  Air has less than half its bandwidth.
 
 ### Qwen3.8-Flash-Next
 
